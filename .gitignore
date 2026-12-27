@@ -1,0 +1,4 @@
+node_modules/
+# never commit documents
+*.pdf
+*.png
