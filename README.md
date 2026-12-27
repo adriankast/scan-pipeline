@@ -2,6 +2,8 @@
 
 Turns raw batch scans into searchable, separated and sensibly named PDFs. Everything runs on this laptop or on your local network.
 
+![Four separated documents with their new file names, and the empty pages set aside for review](docs/pipeline.png)
+
 ```
 ~/Documents/Scans/scan-batch.pdf
   -> ~/Documents/Scans/processed/scan-batch/
@@ -71,3 +73,5 @@ npm test
 ```bash
 npm run typecheck
 ```
+
+The picture above is a frame of `docs/pipeline.html`, a small three.js animation with invented documents. `docs/pipeline.webp` is the same animation as an image.

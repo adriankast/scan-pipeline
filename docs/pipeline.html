@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scan pipeline animation</title>
+<meta name="claude:search" content="A looping 3D animation that explains a document scanning pipeline. A messy pile of white pages on a bright blue ground is read, cleared of empty pages, split into four documents and named. Viewers can pause it or jump to a step. Also: explainer animation, blog illustration, paperless office diagram.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#0a5cff;color:#fff;font:500 17px/1.45 Figtree,system-ui,sans-serif;overflow:hidden}
+main{position:relative;height:100%;min-height:420px;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+header{position:absolute;inset:clamp(16px,4vh,40px) clamp(16px,4vw,56px) auto}
+h1{margin:0;font-size:clamp(26px,3.6vw,46px);font-weight:800;line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
+#say{margin:8px 0 0;min-height:1.45em;font-size:clamp(16px,1.6vw,20px)}
+.tag{position:absolute;left:0;top:0;width:max-content;padding:7px 11px;border-radius:7px;background:#fff;color:#0b0d12;font-size:14px;line-height:1.25;opacity:0;pointer-events:none;will-change:transform}
+.tag b{display:block;font-weight:800}
+#kept{background:none;color:#fff;font-weight:700;padding:0}
+nav{position:absolute;inset:auto clamp(16px,4vw,56px) clamp(14px,3.5vh,32px);display:flex;gap:clamp(6px,1vw,14px)}
+button{min-height:44px;padding:8px 2px;border:0;border-top:4px solid #ffffff59;background:none;color:#fff;font:700 clamp(14px,1.4vw,17px)/1.2 Figtree,system-ui,sans-serif;text-align:left;cursor:pointer;flex:1}
+button[aria-current=step]{border-color:#ffb400}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#play{flex:0 0 64px;border-color:transparent}
+</style>
+</head>
+<body>
+<main>
+<canvas id="view" role="img" aria-label="A pile of scanned pages is read, cleared of empty pages, split into four documents and named"></canvas>
+<header><h1>From a pile of scans to named documents</h1><p id="say">One pile of paper, scanned in one go.</p></header>
+<div id="tags"></div>
+<nav id="steps"></nav>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script>
+{
+// ---- Content. All documents are invented. ----
+const DOCS = [
+  { color: "#e6261f", date: "2023-03-12", name: "City Utilities - Electricity bill 2022", pages: 2 },
+  { color: "#00a05a", date: "2022-05-04", name: "Tax Office - Income tax notice 2021", pages: 1 },
+  { color: "#ffb400", date: "2019-08-15", name: "E. Example - Rental contract", pages: 2 },
+  { color: "#0b0d12", date: "2021-01-15", name: "Northlight - Social security 2020", pages: 1 },
+];
+// The order in the pile: document number, or null for an empty back side.
+const PILE = [0, 0, null, 1, null, 2, 2, 3, null];
+const STEPS = [
+  { name: "Scan", at: 0, show: 0.6, say: "One pile of paper, scanned in one go." },
+  { name: "Read", at: 1.2, show: 4.6, say: "Text recognition makes every page searchable." },
+  { name: "Clean", at: 5.9, show: 7.5, say: "Empty back sides drop out." },
+  { name: "Split", at: 7.7, show: 9.5, say: "Rules and a local model find where each document starts." },
+  { name: "Name", at: 9.7, show: 12.5, say: "Every file gets its date, sender and title." },
+];
+const LENGTH = 16;
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v) => Math.min(1, Math.max(0, v));
+const ease = (v) => { v = clamp(v); return v * v * (3 - 2 * v); };
+/** Progress of a move that starts at `from` and takes `secs`. */
+const during = (t, from, secs) => ease((t - from) / secs);
+const mix = (a, b, k) => a + (b - a) * k;
+
+// ---- Scene ----
+const renderer = new THREE.WebGLRenderer({ canvas: $("view"), antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 100);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x9db8ff, 0.5));
+const sun = new THREE.DirectionalLight(0xffffff, 0.62);
+sun.position.set(-6, 8, 8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.radius = 5;
+sun.shadow.bias = -0.0006;
+Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 30 });
+scene.add(sun);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.ShadowMaterial({ color: 0x00206b, opacity: 0.42 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// The reading light that sweeps over the pages.
+const beam = new THREE.Group();
+const glow = (w, opacity) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, 2.1, 1), new THREE.MeshBasicMaterial({ color: 0xffb400, transparent: true, opacity, depthWrite: false }));
+  m.position.y = 1.05;
+  beam.add(m);
+  return m;
+};
+const beamParts = [glow(0.05, 0.95), glow(0.34, 0.22)];
+scene.add(beam);
+
+// ---- Pages ----
+const W = 1, H = 1.414, PX = 420, PY = Math.round(PX * H);
+const sheet = (draw) => {
+  const c = document.createElement("canvas");
+  c.width = PX; c.height = PY;
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, PX, PY);
+  draw(g);
+  return c;
+};
+const lines = (seed, first) => {
+  // Repeatable pseudo-random line lengths, so that every page looks different.
+  let s = seed * 9301 + 49297;
+  const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const out = [];
+  for (let y = first ? 215 : 60; y < PY - 70; y += 27) {
+    if (rnd() < 0.14) continue;
+    out.push([42, y, (rnd() < 0.25 ? 0.35 + rnd() * 0.3 : 0.86 + rnd() * 0.14) * (PX - 84)]);
+  }
+  return out;
+};
+const art = (seed, first, read) => sheet((g) => {
+  const ink = read ? "#1a1d26" : "#c3c7d1";
+  if (!read) g.filter = "blur(3px)";
+  g.fillStyle = ink;
+  if (first) { g.fillRect(42, 112, 190, 24); g.fillRect(42, 150, 120, 10); g.fillRect(PX - 132, 112, 90, 10); }
+  for (const [x, y, w] of lines(seed, first)) g.fillRect(x, y, w, 9);
+});
+
+const pages = PILE.map((doc, i) => {
+  const first = doc !== null && PILE[i - 1] !== doc;
+  const canvas = sheet(() => {});
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.encoding = THREE.sRGBEncoding;
+  texture.anisotropy = 8;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(W, H, 12, 1),
+    new THREE.MeshStandardMaterial({ map: texture, roughness: 0.9, side: THREE.DoubleSide }),
+  );
+  mesh.castShadow = mesh.receiveShadow = true;
+  scene.add(mesh);
+  return {
+    i, doc, first, mesh, canvas, texture, state: "",
+    raw: doc === null ? null : art(i + 1, first, false),
+    read: doc === null ? null : art(i + 1, first, true),
+    twist: Math.sin(i * 12.9) * 0.2, dx: Math.sin(i * 7.3) * 0.13, dz: Math.cos(i * 4.1) * 0.1,
+  };
+});
+const kept = pages.filter((p) => p.doc !== null);
+const empty = pages.filter((p) => p.doc === null);
+
+/** Repaint a page: `read` is how far the light has passed, `tint` shows its document. */
+function paint(p, read, tint) {
+  if (!p.raw) return;
+  const state = `${read.toFixed(2)}/${tint.toFixed(2)}`;
+  if (state === p.state) return;
+  p.state = state;
+  const g = p.canvas.getContext("2d");
+  g.drawImage(p.raw, 0, 0);
+  const cut = Math.round(read * PX);
+  if (cut > 0) g.drawImage(p.read, 0, 0, cut, PY, 0, 0, cut, PY);
+  g.globalAlpha = tint;
+  g.fillStyle = DOCS[p.doc].color;
+  g.fillRect(0, 0, PX, p.first ? 76 : 26);
+  g.globalAlpha = 1;
+  p.texture.needsUpdate = true;
+}
+
+function bend(mesh, amount) {
+  const pos = mesh.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setZ(i, amount * (pos.getX(i) ** 2 - 0.08));
+  pos.needsUpdate = true;
+  mesh.geometry.computeVertexNormals();
+}
+
+// ---- Where things stand. Narrow screens use a grid instead of a row. ----
+let narrow = false;
+const lean = () => (narrow ? -0.75 : -0.3);
+/** A page standing on the floor, leaning back. */
+const stand = (x, z, scale = 1) => ({ x, y: (H / 2) * scale * Math.cos(lean()) + 0.02, z, rx: lean(), rz: 0, scale });
+const spots = {
+  pile: (p) => ({ x: p.dx, y: 0.03 + (PILE.length - p.i) * 0.035, z: p.dz, rx: -Math.PI / 2, rz: p.twist, scale: 1.45 }),
+  row: (p) => (narrow ? stand(((p.i % 3) - 1) * 1.15, (Math.floor(p.i / 3) - 1) * 1.6) : stand((p.i - 4) * 1.14, 0)),
+  bin: (p) => {
+    const n = empty.indexOf(p);
+    return { x: (narrow ? -1.1 : 3.7) + n * 0.07, y: 0.03 + n * 0.03, z: narrow ? 3.2 : 2.3, rx: -Math.PI / 2, rz: 0.25 - n * 0.2, scale: narrow ? 0.5 : 0.8 };
+  },
+  group: (p) => {
+    const second = p.first ? 0 : 1;
+    const x = narrow ? (p.doc % 2 ? 1.12 : -1.12) : (p.doc - 1.5) * 2.75;
+    const z = narrow ? (p.doc < 2 ? -2 : 1.3) : 0;
+    return stand(x + second * 0.16, z - second * 0.22, narrow ? 0.95 : 1.3);
+  },
+};
+
+function place(p, a, b, k, lift) {
+  const m = p.mesh;
+  m.position.set(mix(a.x, b.x, k), mix(a.y, b.y, k) + Math.sin(Math.PI * k) * lift, mix(a.z, b.z, k));
+  m.rotation.set(mix(a.rx, b.rx, k), 0, mix(a.rz, b.rz, k));
+  m.scale.setScalar(mix(a.scale, b.scale, k));
+  bend(m, Math.sin(Math.PI * k) * 0.5 * Math.min(1, lift));
+}
+
+const tags = DOCS.map((d) => {
+  const el = document.createElement("div");
+  el.className = "tag";
+  const date = document.createElement("b");
+  date.textContent = d.date;
+  el.append(date, d.name);
+  $("tags").append(el);
+  return el;
+});
+const keptTag = document.createElement("div");
+keptTag.className = "tag";
+keptTag.id = "kept";
+keptTag.textContent = "Empty pages, kept for review";
+$("tags").append(keptTag);
+
+let width = 0, height = 0;
+/** Put an HTML label at a point in the scene. */
+function pin(el, x, y, z, opacity, rise, maxWidth) {
+  const v = new THREE.Vector3(x, y, z).project(camera);
+  el.style.maxWidth = `${maxWidth}px`;
+  el.style.opacity = opacity;
+  el.style.transform = `translate(${((v.x + 1) / 2) * width}px,${((1 - v.y) / 2) * height + rise}px) translate(-50%,-100%)`;
+}
+
+const buttons = STEPS.map((s) => {
+  const b = document.createElement("button");
+  b.textContent = s.name;
+  b.id = `step-${s.name.toLowerCase()}`;
+  b.onclick = () => { playing = false; time = s.show; update(); };
+  $("steps").append(b);
+  return b;
+});
+const play = document.createElement("button");
+play.id = "play";
+play.onclick = () => { playing = !playing; last = undefined; update(); };
+$("steps").append(play);
+
+// ---- The film: everything is a function of the time in seconds. ----
+let step = -1;
+function draw(t) {
+  const back = (p) => during(t, 14.2 + p.i * 0.05, 1.2);
+  const reach = narrow ? 2.3 : 5.8;
+  const beamX = mix(-reach, reach, clamp((t - 3.4) / 2.2));
+
+  for (const p of pages) {
+    const spread = during(t, 1.2 + (PILE.length - 1 - p.i) * 0.09, 1.15);
+    const pile = spots.pile(p), row = spots.row(p);
+    const end = p.doc === null ? spots.bin(p) : spots.group(p);
+    const move = p.doc === null
+      ? during(t, 6 + empty.indexOf(p) * 0.22, 1.05)
+      : during(t, 7.8 + p.doc * 0.12, 1.15);
+    const home = back(p);
+    if (home > 0) place(p, end, pile, home, 0.9);
+    else if (move > 0) place(p, row, end, move, p.doc === null ? 1.1 : 0.35);
+    else place(p, pile, row, spread, 1);
+    paint(p, home > 0.5 ? 0 : clamp((beamX - row.x) / W + 0.5), home > 0.5 ? 0 : during(t, 8.5 + (p.doc ?? 0) * 0.12, 0.6));
+  }
+
+  const light = during(t, 3.2, 0.3) * (1 - during(t, 5.5, 0.3));
+  beam.visible = light > 0;
+  beam.position.x = beamX;
+  beam.scale.z = narrow ? 5.6 : 1.5;
+  beamParts[0].material.opacity = 0.95 * light;
+  beamParts[1].material.opacity = 0.22 * light;
+
+  aim(t);
+  const leave = 1 - during(t, 14, 0.3);
+  tags.forEach((el, d) => {
+    const k = during(t, 9.8 + d * 0.3, 0.45);
+    const at = spots.group(kept.find((p) => p.doc === d));
+    pin(el, at.x + 0.05, at.y * 2 + 0.16, at.z - (narrow ? 0.75 : 0.35), k * leave, (1 - k) * 16, Math.min(250, width * (narrow ? 0.42 : 0.2)));
+  });
+  const bin = spots.bin(empty[0]);
+  // Beside the pile: to its right on narrow screens, to its left on wide ones.
+  pin(keptTag, bin.x + (narrow ? 1.45 : -1.75), 0, bin.z + 0.15, during(t, 7.2, 0.4) * leave, 0, 150);
+
+  renderer.render(scene, camera);
+  const now = STEPS.findLastIndex((s) => t >= s.at);
+  if (now !== step) {
+    step = now;
+    $("say").textContent = STEPS[now].say;
+    buttons.forEach((b, i) => (i === now ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current")));
+  }
+}
+
+function resize() {
+  width = $("view").clientWidth;
+  height = $("view").clientHeight;
+  narrow = width / height < 1;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+}
+
+/** Drift around the stage, starting close to the pile, always with everything in view. */
+function aim(t) {
+  const open = during(t, 1, 1.6) * (1 - during(t, 14.3, 1.5));
+  const stageW = narrow ? 4.7 : mix(8, 12.6, open), stageH = narrow ? 8.6 : mix(4.4, 6.2, open);
+  const far = Math.max(stageW / camera.aspect, stageH) / 2 / Math.tan((camera.fov * Math.PI) / 360);
+  const tilt = narrow ? 0.85 : mix(0.62, 0.4, open);
+  const turn = (narrow ? 0.1 : 0.24) * Math.cos((t / LENGTH) * 2 * Math.PI);
+  target.set(0, narrow ? 0.5 : mix(0.3, 0.95, open), narrow ? -0.05 : mix(0, 0.4, open));
+  camera.position.set(Math.sin(turn) * Math.cos(tilt), Math.sin(tilt), Math.cos(turn) * Math.cos(tilt)).multiplyScalar(far).add(target);
+  camera.lookAt(target);
+  camera.updateMatrixWorld();
+}
+const target = new THREE.Vector3();
+
+let playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+let time = playing ? 0 : 12.5, last;
+function update() {
+  play.textContent = playing ? "Pause" : "Play";
+  draw(time);
+}
+function tick(now) {
+  if (playing) {
+    if (last !== undefined) time = (time + Math.min(0.1, (now - last) / 1000)) % LENGTH;
+    last = now;
+    draw(time);
+  }
+  requestAnimationFrame(tick);
+}
+const sizes = new ResizeObserver(() => { resize(); draw(time); });
+sizes.observe($("view"));
+resize();
+update();
+requestAnimationFrame(tick);
+// Lets a script export exact frames.
+window.showAt = (t) => { playing = false; time = t; update(); };
+}
+</script>
+</body>
+</html>
