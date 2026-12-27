@@ -100,7 +100,7 @@ export async function nameDocument(
   const prompt = `Benenne dieses gescannte Dokument so, dass der Besitzer es im Archiv wiederfindet. Der Text stammt aus einer OCR und kann Fehler enthalten.
 ${context ? `\nDer Besitzer hat den Scan "${context}" genannt. Nutze das als Hinweis.\n` : ""}
 - sender: Firma, Behörde oder Person, die das Dokument ausgestellt hat, als kurzer Name ohne Adresse. Niemals der Empfänger. Leer, wenn unklar.
-- title: Art des Dokuments und was es von ähnlichen unterscheidet (Jahr oder Zeitraum, Thema, Rechnungsnummer), 2 bis 7 Wörter, in der Sprache des Dokuments, ohne Absender. Beispiele: "Gehaltsabrechnung März 2020", "Rechnung 4711 Waschmaschine", "Kündigung Handyvertrag".
+- title: Art des Dokuments und was es von ähnlichen unterscheidet (Jahr oder Zeitraum, Thema, Rechnungsnummer), 2 bis 5 Wörter, in der Sprache des Dokuments, ohne Absender. Beispiele: "Gehaltsabrechnung März 2020", "Rechnung 4711 Waschmaschine", "Kündigung Handyvertrag".
 - date: Datum, an dem das Dokument ausgestellt oder unterschrieben wurde. "none", wenn unklar.
 
 === DOKUMENT ===
