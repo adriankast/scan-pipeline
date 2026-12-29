@@ -75,3 +75,7 @@ npm run typecheck
 ```
 
 The picture above is a frame of `docs/pipeline.html`, a small three.js animation with invented documents. `docs/pipeline.webp` is the same animation as an image.
+
+## License
+
+[MIT](LICENSE)
