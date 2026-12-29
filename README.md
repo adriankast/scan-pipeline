@@ -62,7 +62,7 @@ The original scans are never changed.
 
 ## Privacy
 
-The pipeline refuses Ollama addresses outside the local network, and Ollama's `-cloud` models. Recognised text is cached in `~/.cache/scan-pipeline`, readable only by you, so that a repeated run doesn't need to read the pages again. Delete that folder at any time.
+The pipeline refuses Ollama addresses outside the local network, and Ollama's `-cloud` models. Recognised text is cached in `~/.cache/scan-pipeline`, readable only by you, so that a repeated run doesn't need to read the pages again. Delete it at any time with `npm run clean`.
 
 ## Development
 

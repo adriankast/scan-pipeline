@@ -14,7 +14,8 @@
   "scripts": {
     "start": "node src/cli.ts",
     "test": "node --test 'test/*.test.ts'",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "clean": "rm -rf \"${XDG_CACHE_HOME:-$HOME/.cache}/scan-pipeline\""
   },
   "dependencies": {
     "pdf-lib": "^1.17.1"
